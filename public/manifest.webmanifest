@@ -1,0 +1,9 @@
+{
+  "name": "巴士到站預報",
+  "short_name": "巴士預報",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#050507",
+  "theme_color": "#050507"
+}

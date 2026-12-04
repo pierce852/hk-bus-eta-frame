@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+:root {
+  --screen-bg: #050507;
+  --screen-fg: #f4f4f5;
+  --screen-muted: #a1a1aa;
+  --screen-divider: #52525b;
+  --screen-btn-border: #71717a;
+  --screen-btn-hover: #27272a;
+  --screen-btn-active-bg: #f4f4f5;
+  --screen-btn-active-fg: #050507;
+}
+
+.theme-eink {
+  --screen-bg: #ffffff;
+  --screen-fg: #000000;
+  --screen-muted: #3f3f46;
+  --screen-divider: #000000;
+  --screen-btn-border: #000000;
+  --screen-btn-hover: #e4e4e7;
+  --screen-btn-active-bg: #000000;
+  --screen-btn-active-fg: #ffffff;
+}
+
+.theme-eink *,
+.theme-eink *::before,
+.theme-eink *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--screen-bg);
+  color: var(--screen-fg);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.board-font {
+  font-family: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas,
+    "Noto Serif TC", "PMingLiU", "MingLiU", serif;
+}
+
+.cjk-font {
+  font-family: "Noto Serif TC", "PMingLiU", "MingLiU", "PingFang HK",
+    "Microsoft JhengHei", Georgia, serif;
+}
+
+.board-surface {
+  background-color: var(--screen-bg);
+  color: var(--screen-fg);
+}
+
+.board-divider {
+  border-color: var(--screen-divider);
+}
+
+.board-muted {
+  color: var(--screen-muted);
+}
+
+.board-btn {
+  border: 1px solid var(--screen-btn-border);
+  color: var(--screen-fg);
+  background-color: transparent;
+}
+
+.board-btn:hover {
+  background-color: var(--screen-btn-hover);
+}
+
+.board-btn:active {
+  background-color: var(--screen-btn-active-bg);
+  color: var(--screen-btn-active-fg);
+}
+
+.board-btn-solid {
+  border: 1px solid var(--screen-btn-active-bg);
+  background-color: var(--screen-btn-active-bg);
+  color: var(--screen-btn-active-fg);
+}
