@@ -1,6 +1,7 @@
 import React from 'react';
-import type { EtaMinutesResult, SavedBusItem, ThemeMode, WeatherData } from '../types';
+import type { EtaMinutesResult, SavedBusItem, WeatherData } from '../types';
 import type { BatteryInfo } from '../services/battery';
+import { formatRouteJourneyLabel } from '../services/busDb';
 
 interface BoardViewProps {
   now: Date;
@@ -13,8 +14,6 @@ interface BoardViewProps {
   etaRefreshing: boolean;
   lastUpdated: Date | null;
   battery: BatteryInfo;
-  theme: ThemeMode;
-  onToggleTheme: () => void;
   onOpenEditor: () => void;
   onRefreshNow: () => void;
 }
@@ -53,8 +52,6 @@ export const BoardView: React.FC<BoardViewProps> = ({
   etaRefreshing,
   lastUpdated,
   battery,
-  theme,
-  onToggleTheme,
   onOpenEditor,
   onRefreshNow,
 }) => {
@@ -88,8 +85,8 @@ export const BoardView: React.FC<BoardViewProps> = ({
       {/* TABLE HEADER */}
       <div className="grid grid-cols-12 items-center py-2 sm:py-3 border-b board-divider board-muted text-sm sm:text-xl md:text-2xl shrink-0">
         <div className="col-span-3 sm:col-span-2">Route</div>
-        <div className="col-span-5 sm:col-span-6 cjk-font">目的地</div>
-        <div className="col-span-4 text-right">ETA</div>
+        <div className="col-span-6 sm:col-span-7 cjk-font">目的地</div>
+        <div className="col-span-3 text-right">ETA</div>
       </div>
 
       {/* ROUTE LIST */}
@@ -149,10 +146,10 @@ export const BoardView: React.FC<BoardViewProps> = ({
                   <div className="col-span-3 sm:col-span-2 font-bold tracking-wide truncate pr-2">
                     {item.route}
                   </div>
-                  <div className="col-span-5 sm:col-span-6 cjk-font truncate pr-3">
-                    {item.destTc}
+                  <div className="col-span-6 sm:col-span-7 cjk-font truncate pr-3">
+                    {formatRouteJourneyLabel(item)}
                   </div>
-                  <div className="col-span-4 text-right tabular-nums whitespace-nowrap">
+                  <div className="col-span-3 text-right tabular-nums whitespace-nowrap">
                     {etaNode}
                   </div>
                 </div>
@@ -177,13 +174,6 @@ export const BoardView: React.FC<BoardViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="board-btn px-3 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-base cjk-font cursor-pointer"
-          >
-            {theme === 'eink' ? '黑底' : '白底'}
-          </button>
           <button
             type="button"
             onClick={onOpenEditor}

@@ -7,22 +7,28 @@ export interface GeoCoords {
 }
 
 export interface SavedBusItem {
-  /** Unique ID: `${routeKey}__${seq}` */
+  /** Unique ID: `${routeKey}__${seq}__${dropoffSeq}` (or legacy `${routeKey}__${seq}`) */
   id: string;
   /** Key in hk-bus-eta EtaDb.routeList */
   routeKey: string;
-  /** Route number e.g. "52X" */
+  /** Route number e.g. "87D" */
   route: string;
-  /** Destination in Traditional Chinese e.g. "屯門市中心" */
+  /** Route terminus destination in Traditional Chinese e.g. "紅磡站" */
   destTc: string;
-  /** Origin in Traditional Chinese */
+  /** Route origin in Traditional Chinese */
   origTc: string;
-  /** Stop sequence index (0-based in route stops array) */
+  /** Boarding stop sequence index (0-based in route stops array) */
   seq: number;
-  /** Stop ID */
+  /** Boarding stop ID */
   stopId: string;
-  /** Stop name in Traditional Chinese */
+  /** Boarding stop name in Traditional Chinese e.g. "耀安邨" */
   stopNameTc: string;
+  /** Alighting (dropoff) stop sequence index (optional for backwards compatibility) */
+  dropoffSeq?: number;
+  /** Alighting stop ID */
+  dropoffStopId?: string;
+  /** Alighting stop name in Traditional Chinese e.g. "聖安德烈堂" */
+  dropoffStopNameTc?: string;
   /** Operator code(s) */
   co: string[];
 }

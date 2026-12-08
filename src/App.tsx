@@ -10,10 +10,8 @@ import type {
 import {
   loadPreferredWeatherPlace,
   loadSavedRoutes,
-  loadThemeMode,
   savePreferredWeatherPlace,
   saveRoutes,
-  saveThemeMode,
 } from './services/storage';
 import {
   loadSavedCoords,
@@ -28,10 +26,17 @@ import { RouteEditor } from './components/RouteEditor';
 
 const ETA_POLL_MS = 30_000;
 const WEATHER_POLL_MS = 10 * 60_000;
+const DAY_START_HOUR = 6;
+const NIGHT_START_HOUR = 18;
+
+function getAutoThemeForDate(d: Date): ThemeMode {
+  const hour = d.getHours();
+  return hour >= DAY_START_HOUR && hour < NIGHT_START_HOUR ? 'eink' : 'dark';
+}
 
 export const App: React.FC = () => {
   const [now, setNow] = useState(() => new Date());
-  const [theme, setTheme] = useState<ThemeMode>(() => loadThemeMode());
+  const theme: ThemeMode = getAutoThemeForDate(now);
   const [isEditing, setIsEditing] = useState(false);
 
   const [routes, setRoutes] = useState<SavedBusItem[]>(() => loadSavedRoutes());
@@ -61,7 +66,7 @@ export const App: React.FC = () => {
 
   const isFetchingEtasRef = useRef(false);
 
-  // Sync theme class on document root (including meta theme-color for PWA/tablet status bar)
+  // Sync automatic day/night theme class on document root
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('theme-eink', theme === 'eink');
@@ -69,7 +74,6 @@ export const App: React.FC = () => {
     if (metaTheme) {
       metaTheme.setAttribute('content', theme === 'eink' ? '#ffffff' : '#050507');
     }
-    saveThemeMode(theme);
   }, [theme]);
 
   // Clock tick every 10 seconds (aligned for crisp HH:MM display without wasteful E-Ink repaints)
@@ -290,8 +294,6 @@ export const App: React.FC = () => {
       etaRefreshing={etaRefreshing}
       lastUpdated={lastUpdated}
       battery={battery}
-      theme={theme}
-      onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'eink' : 'dark'))}
       onOpenEditor={() => setIsEditing(true)}
       onRefreshNow={handleRefreshNow}
     />

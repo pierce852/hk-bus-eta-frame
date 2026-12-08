@@ -4,11 +4,13 @@ import type { GeoCoords, SavedBusItem, WeatherData } from '../types';
 import {
   buildSavedBusItem,
   findNearbyRouteStops,
+  formatRouteJourneyLabel,
   getCompanyLabel,
   getNextValidRouteChars,
   getRouteStopsWithDistance,
   searchRoutes,
   type RouteSearchMatch,
+  type StopOption,
 } from '../services/busDb';
 import { formatDistance } from '../services/geo';
 
@@ -59,6 +61,7 @@ export const RouteEditor: React.FC<RouteEditorProps> = ({
   const [tab, setTab] = useState<EditorTab>('keypad');
   const [query, setQuery] = useState('');
   const [pickingRoute, setPickingRoute] = useState<RouteSearchMatch | null>(null);
+  const [boardingStop, setBoardingStop] = useState<StopOption | null>(null);
   const [showWeatherPicker, setShowWeatherPicker] = useState(false);
 
   const savedIdSet = useMemo(() => new Set(routes.map((r) => r.id)), [routes]);
@@ -87,6 +90,7 @@ export const RouteEditor: React.FC<RouteEditorProps> = ({
 
   const handleKeyPress = (k: string) => {
     setPickingRoute(null);
+    setBoardingStop(null);
     if (k === '清除') {
       setQuery('');
     } else if (k === '⌫') {
@@ -96,14 +100,37 @@ export const RouteEditor: React.FC<RouteEditorProps> = ({
     }
   };
 
-  const handleSelectStop = (seq: number, stopId: string, stopNameTc: string) => {
-    if (!pickingRoute) return;
+  const handleChooseBoardingStop = (stop: StopOption) => {
+    if (!pickingRoute || !stopSelection) return;
+    const hasFollowingStops = stopSelection.stops.some((st) => st.seq > stop.seq);
+    if (!hasFollowingStops) {
+      const item = buildSavedBusItem(
+        pickingRoute.routeKey,
+        pickingRoute.entry,
+        stop.seq,
+        stop.stopId,
+        stop.nameTc
+      );
+      if (savedIdSet.has(item.id)) onRemoveRoute(item.id);
+      else onAddRoute(item);
+      return;
+    }
+    setBoardingStop(stop);
+  };
+
+  const handleToggleDropoffStop = (dropoff: StopOption) => {
+    if (!pickingRoute || !boardingStop) return;
     const item = buildSavedBusItem(
       pickingRoute.routeKey,
       pickingRoute.entry,
-      seq,
-      stopId,
-      stopNameTc
+      boardingStop.seq,
+      boardingStop.stopId,
+      boardingStop.nameTc,
+      {
+        seq: dropoff.seq,
+        stopId: dropoff.stopId,
+        stopNameTc: dropoff.nameTc,
+      }
     );
     if (savedIdSet.has(item.id)) {
       onRemoveRoute(item.id);
@@ -130,6 +157,7 @@ export const RouteEditor: React.FC<RouteEditorProps> = ({
             onClick={() => {
               setTab('nearby');
               setPickingRoute(null);
+              setBoardingStop(null);
               if (!coords && !gpsLoading) {
                 onLocateGps();
               }
@@ -143,6 +171,7 @@ export const RouteEditor: React.FC<RouteEditorProps> = ({
             onClick={() => {
               setTab('selected');
               setPickingRoute(null);
+              setBoardingStop(null);
             }}
             className={`${tab === 'selected' ? 'board-btn-solid' : 'board-btn'} px-2.5 py-1 text-xs sm:text-sm cjk-font cursor-pointer`}
           >
@@ -244,90 +273,156 @@ export const RouteEditor: React.FC<RouteEditorProps> = ({
             {/* LEFT PANEL: Route Results OR Stop Picker */}
             <div className="md:col-span-7 flex flex-col min-h-0 border-b md:border-b-0 md:border-r board-divider pb-2 md:pb-0 md:pr-3">
               {pickingRoute && stopSelection ? (
-                <>
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b board-divider shrink-0">
-                    <div className="min-w-0">
-                      <span className="font-bold text-base sm:text-xl mr-2">
-                        {pickingRoute.entry.route}
-                      </span>
-                      <span className="cjk-font text-sm sm:text-base">
-                        往 {pickingRoute.entry.dest.zh || pickingRoute.entry.dest.en}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setPickingRoute(null)}
-                      className="board-btn px-2.5 py-1 text-xs sm:text-sm cjk-font cursor-pointer shrink-0"
-                    >
-                      ◀ 返回路線
-                    </button>
-                  </div>
-
-                  {/* GPS Nearest Stop Quick Pick */}
-                  {stopSelection.nearestSeq !== null && (() => {
-                    const nearest = stopSelection.stops[stopSelection.nearestSeq];
-                    if (!nearest) return null;
-                    const id = `${pickingRoute.routeKey}__${nearest.seq}`;
-                    const added = savedIdSet.has(id);
-                    return (
-                      <div className="py-2 border-b board-divider flex items-center justify-between gap-2 shrink-0">
-                        <div className="min-w-0 cjk-font text-sm sm:text-base">
-                          <span className="board-btn-solid px-1.5 py-0.5 text-xs mr-2">
-                            GPS 最近 {nearest.distanceMeters !== null ? formatDistance(nearest.distanceMeters) : ''}
+                boardingStop ? (
+                  /* STEP 2/2: PICK ALIGHTING (DROPOFF) STOP */
+                  <>
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b board-divider shrink-0">
+                      <div className="min-w-0">
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-bold text-base sm:text-xl shrink-0">
+                            {pickingRoute.entry.route}
                           </span>
-                          <span className="font-bold">
-                            {nearest.seq + 1}. {nearest.nameTc}
+                          <span className="cjk-font text-sm sm:text-base truncate">
+                            起點：{boardingStop.nameTc}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleSelectStop(nearest.seq, nearest.stopId, nearest.nameTc)
-                          }
-                          className={`${added ? 'board-btn-solid' : 'board-btn'} px-3 py-1 text-xs sm:text-sm cjk-font cursor-pointer shrink-0`}
-                        >
-                          {added ? '已加入 ✓' : '＋ 加入此站'}
-                        </button>
+                        <div className="text-xs board-muted cjk-font">
+                          步驟 2/2：請選擇落車站（終點）
+                        </div>
                       </div>
-                    );
-                  })()}
+                      <button
+                        type="button"
+                        onClick={() => setBoardingStop(null)}
+                        className="board-btn px-2.5 py-1 text-xs sm:text-sm cjk-font cursor-pointer shrink-0"
+                      >
+                        ◀ 重選起點
+                      </button>
+                    </div>
 
-                  {/* Full Ordered Stop List */}
-                  <div className="flex-1 overflow-y-auto divide-y board-divider">
-                    {stopSelection.stops.map((st) => {
-                      const id = `${pickingRoute.routeKey}__${st.seq}`;
-                      const added = savedIdSet.has(id);
-                      const isNearest = st.seq === stopSelection.nearestSeq;
-                      return (
-                        <button
-                          key={`${st.stopId}-${st.seq}`}
-                          type="button"
-                          onClick={() => handleSelectStop(st.seq, st.stopId, st.nameTc)}
-                          className="w-full text-left py-2 px-1 flex items-center justify-between gap-2 hover:opacity-80 cursor-pointer"
-                        >
-                          <div className="min-w-0 cjk-font text-sm sm:text-base truncate">
-                            <span className="board-muted mr-2 tabular-nums">
-                              {st.seq + 1}.
-                            </span>
-                            <span className={isNearest ? 'font-bold' : ''}>
-                              {st.nameTc}
-                            </span>
-                            {st.distanceMeters !== null && (
-                              <span className="board-muted text-xs ml-2 tabular-nums">
-                                ({formatDistance(st.distanceMeters)})
+                    <div className="flex-1 overflow-y-auto divide-y board-divider">
+                      {stopSelection.stops
+                        .filter((st) => st.seq > boardingStop.seq)
+                        .map((st, idx, arr) => {
+                          const id = `${pickingRoute.routeKey}__${boardingStop.seq}__${st.seq}`;
+                          const added = savedIdSet.has(id);
+                          const isTerminus = idx === arr.length - 1;
+                          return (
+                            <button
+                              key={`${st.stopId}-${st.seq}`}
+                              type="button"
+                              onClick={() => handleToggleDropoffStop(st)}
+                              className="w-full text-left py-2 px-1 flex items-center justify-between gap-2 hover:opacity-80 cursor-pointer"
+                            >
+                              <div className="min-w-0 cjk-font text-sm sm:text-base truncate">
+                                <span className="board-muted mr-2 tabular-nums">
+                                  {st.seq + 1}.
+                                </span>
+                                <span>{st.nameTc}</span>
+                                {isTerminus && (
+                                  <span className="board-muted text-xs ml-2">
+                                    (總站)
+                                  </span>
+                                )}
+                              </div>
+                              <span
+                                className={`${added ? 'board-btn-solid' : 'board-btn'} px-2.5 py-0.5 text-xs cjk-font shrink-0`}
+                              >
+                                {added ? '已加 ✓' : '＋ 加入'}
                               </span>
-                            )}
-                          </div>
-                          <span
-                            className={`${added ? 'board-btn-solid' : 'board-btn'} px-2.5 py-0.5 text-xs cjk-font shrink-0`}
-                          >
-                            {added ? '已加 ✓' : '＋'}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </>
+                ) : (
+                  /* STEP 1/2: PICK BOARDING (ORIGIN) STOP */
+                  <>
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b board-divider shrink-0">
+                      <div className="min-w-0">
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-bold text-base sm:text-xl shrink-0">
+                            {pickingRoute.entry.route}
                           </span>
-                        </button>
+                          <span className="cjk-font text-sm sm:text-base truncate">
+                            往 {pickingRoute.entry.dest.zh || pickingRoute.entry.dest.en}
+                          </span>
+                        </div>
+                        <div className="text-xs board-muted cjk-font">
+                          步驟 1/2：請選擇上車站（起點）
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPickingRoute(null);
+                          setBoardingStop(null);
+                        }}
+                        className="board-btn px-2.5 py-1 text-xs sm:text-sm cjk-font cursor-pointer shrink-0"
+                      >
+                        ◀ 返回路線
+                      </button>
+                    </div>
+
+                    {/* GPS Nearest Stop Quick Pick */}
+                    {stopSelection.nearestSeq !== null && (() => {
+                      const nearest = stopSelection.stops[stopSelection.nearestSeq];
+                      if (!nearest) return null;
+                      return (
+                        <div className="py-2 border-b board-divider flex items-center justify-between gap-2 shrink-0">
+                          <div className="min-w-0 cjk-font text-sm sm:text-base">
+                            <span className="board-btn-solid px-1.5 py-0.5 text-xs mr-2">
+                              GPS 最近 {nearest.distanceMeters !== null ? formatDistance(nearest.distanceMeters) : ''}
+                            </span>
+                            <span className="font-bold">
+                              {nearest.seq + 1}. {nearest.nameTc}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleChooseBoardingStop(nearest)}
+                            className="board-btn px-3 py-1 text-xs sm:text-sm cjk-font cursor-pointer shrink-0"
+                          >
+                            選為起點 ▶
+                          </button>
+                        </div>
                       );
-                    })}
-                  </div>
-                </>
+                    })()}
+
+                    {/* Full Ordered Stop List (boarding stops) */}
+                    <div className="flex-1 overflow-y-auto divide-y board-divider">
+                      {stopSelection.stops
+                        .slice(0, Math.max(1, stopSelection.stops.length - 1))
+                        .map((st) => {
+                          const isNearest = st.seq === stopSelection.nearestSeq;
+                          return (
+                            <button
+                              key={`${st.stopId}-${st.seq}`}
+                              type="button"
+                              onClick={() => handleChooseBoardingStop(st)}
+                              className="w-full text-left py-2 px-1 flex items-center justify-between gap-2 hover:opacity-80 cursor-pointer"
+                            >
+                              <div className="min-w-0 cjk-font text-sm sm:text-base truncate">
+                                <span className="board-muted mr-2 tabular-nums">
+                                  {st.seq + 1}.
+                                </span>
+                                <span className={isNearest ? 'font-bold' : ''}>
+                                  {st.nameTc}
+                                </span>
+                                {st.distanceMeters !== null && (
+                                  <span className="board-muted text-xs ml-2 tabular-nums">
+                                    ({formatDistance(st.distanceMeters)})
+                                  </span>
+                                )}
+                              </div>
+                              <span className="board-btn px-2.5 py-0.5 text-xs cjk-font shrink-0">
+                                選起點 ▶
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </>
+                )
               ) : (
                 <>
                   <div className="flex items-center justify-between pb-2 border-b board-divider shrink-0">
@@ -352,7 +447,10 @@ export const RouteEditor: React.FC<RouteEditorProps> = ({
                         <button
                           key={m.routeKey}
                           type="button"
-                          onClick={() => setPickingRoute(m)}
+                          onClick={() => {
+                            setPickingRoute(m);
+                            setBoardingStop(null);
+                          }}
                           className="w-full text-left py-2.5 px-1 flex items-center justify-between gap-2 hover:opacity-80 cursor-pointer"
                         >
                           <div className="min-w-0 flex items-baseline gap-2.5">
@@ -470,15 +568,14 @@ export const RouteEditor: React.FC<RouteEditorProps> = ({
             ) : (
               <>
                 <div className="pb-1.5 text-xs sm:text-sm board-muted cjk-font shrink-0">
-                  按目前位置由近至遠列出附近路線（點擊一鍵加入／移除）：
+                  按目前位置由近至遠列出附近路線（點選後選擇落車站）：
                 </div>
                 <div className="flex-1 overflow-y-auto divide-y board-divider">
                   {nearbyCandidates.map((c) => {
-                    const id = `${c.routeKey}__${c.seq}`;
-                    const added = savedIdSet.has(id);
+                    const key = `${c.routeKey}__${c.seq}`;
                     return (
                       <div
-                        key={id}
+                        key={key}
                         className="py-2.5 px-1 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
@@ -491,30 +588,25 @@ export const RouteEditor: React.FC<RouteEditorProps> = ({
                             </span>
                           </div>
                           <div className="text-xs sm:text-sm board-muted cjk-font truncate">
-                            {c.stopNameTc} · {formatDistance(c.distanceMeters)} ·{' '}
+                            起點：{c.stopNameTc} · {formatDistance(c.distanceMeters)} ·{' '}
                             {c.entry.co.map(getCompanyLabel).join('/')}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => {
-                            if (added) {
-                              onRemoveRoute(id);
-                            } else {
-                              onAddRoute(
-                                buildSavedBusItem(
-                                  c.routeKey,
-                                  c.entry,
-                                  c.seq,
-                                  c.stopId,
-                                  c.stopNameTc
-                                )
-                              );
-                            }
+                            setPickingRoute({ routeKey: c.routeKey, entry: c.entry });
+                            setBoardingStop({
+                              seq: c.seq,
+                              stopId: c.stopId,
+                              nameTc: c.stopNameTc,
+                              distanceMeters: c.distanceMeters,
+                            });
+                            setTab('keypad');
                           }}
-                          className={`${added ? 'board-btn-solid' : 'board-btn'} px-3 py-1 text-xs sm:text-sm cjk-font cursor-pointer shrink-0`}
+                          className="board-btn px-3 py-1 text-xs sm:text-sm cjk-font cursor-pointer shrink-0"
                         >
-                          {added ? '已加入 ✓' : '＋ 加入'}
+                          揀終點 ▶
                         </button>
                       </div>
                     );
@@ -539,15 +631,15 @@ export const RouteEditor: React.FC<RouteEditorProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="flex items-baseline gap-2.5">
-                        <span className="font-bold text-base sm:text-xl">
+                        <span className="font-bold text-base sm:text-xl shrink-0">
                           {item.route}
                         </span>
                         <span className="cjk-font text-sm sm:text-base truncate">
-                          往 {item.destTc}
+                          {formatRouteJourneyLabel(item)}
                         </span>
                       </div>
                       <div className="text-xs sm:text-sm board-muted cjk-font truncate">
-                        上車站：{item.stopNameTc} · {item.co.map(getCompanyLabel).join('/')}
+                        路線方向：往 {item.destTc} · {item.co.map(getCompanyLabel).join('/')}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">

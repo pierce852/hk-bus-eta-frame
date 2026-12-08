@@ -364,10 +364,19 @@ export function buildSavedBusItem(
   entry: RouteListEntry,
   seq: number,
   stopId: string,
-  stopNameTc: string
+  stopNameTc: string,
+  dropoff?: { seq: number; stopId: string; stopNameTc: string }
 ): SavedBusItem {
+  const dropoffSeq = dropoff?.seq;
+  const dropoffStopId = dropoff?.stopId;
+  const dropoffStopNameTc = dropoff?.stopNameTc;
+  const id =
+    dropoffSeq !== undefined
+      ? `${routeKey}__${seq}__${dropoffSeq}`
+      : `${routeKey}__${seq}`;
+
   return {
-    id: `${routeKey}__${seq}`,
+    id,
     routeKey,
     route: entry.route,
     destTc: entry.dest.zh || entry.dest.en,
@@ -375,8 +384,20 @@ export function buildSavedBusItem(
     seq,
     stopId,
     stopNameTc,
+    dropoffSeq,
+    dropoffStopId,
+    dropoffStopNameTc,
     co: [...entry.co],
   };
+}
+
+export function formatRouteJourneyLabel(item: SavedBusItem): string {
+  const start = item.stopNameTc || item.origTc;
+  const end = item.dropoffStopNameTc || item.destTc;
+  if (start && end && start !== end) {
+    return `${start} - ${end}`;
+  }
+  return end || start || '';
 }
 
 export async function fetchRouteEtaSummary(

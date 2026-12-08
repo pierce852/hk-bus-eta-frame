@@ -1,7 +1,6 @@
-import type { SavedBusItem, ThemeMode } from '../types';
+import type { SavedBusItem } from '../types';
 
 const ROUTES_KEY = 'hk_bus_frame_routes_v1';
-const THEME_KEY = 'hk_bus_frame_theme_v1';
 const WEATHER_PLACE_KEY = 'hk_bus_frame_weather_place_v1';
 
 export function loadSavedRoutes(): SavedBusItem[] {
@@ -30,24 +29,6 @@ export function saveRoutes(items: SavedBusItem[]): void {
     localStorage.setItem(ROUTES_KEY, JSON.stringify(items));
   } catch {
     // ignore storage errors
-  }
-}
-
-export function loadThemeMode(): ThemeMode {
-  try {
-    const raw = localStorage.getItem(THEME_KEY);
-    if (raw === 'eink' || raw === 'dark') return raw;
-  } catch {
-    // ignore
-  }
-  return 'dark';
-}
-
-export function saveThemeMode(mode: ThemeMode): void {
-  try {
-    localStorage.setItem(THEME_KEY, mode);
-  } catch {
-    // ignore
   }
 }
 
