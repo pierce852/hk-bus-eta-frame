@@ -16,6 +16,7 @@ interface BoardViewProps {
   battery: BatteryInfo;
   onOpenEditor: () => void;
   onRefreshNow: () => void;
+  onOpenInterchange?: () => void;
 }
 
 const WEEKDAYS_ZH = ['日', '一', '二', '三', '四', '五', '六'];
@@ -54,6 +55,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
   battery,
   onOpenEditor,
   onRefreshNow,
+  onOpenInterchange,
 }) => {
   const weatherLabel = (() => {
     if (weather && weather.temperature !== null) {
@@ -174,6 +176,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
+          {onOpenInterchange && (
+            <button
+              type="button"
+              onClick={onOpenInterchange}
+              className="board-btn px-3 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-base font-medium cjk-font cursor-pointer"
+            >
+              屯門轉車站
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenEditor}

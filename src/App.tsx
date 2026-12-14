@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EtaDb } from 'hk-bus-eta';
 import type {
   EtaMinutesResult,
@@ -21,8 +21,20 @@ import {
 import { fetchHkoWeather } from './services/weather';
 import { subscribeBattery, type BatteryInfo } from './services/battery';
 import { fetchRouteEtaSummary, loadBusDatabase } from './services/busDb';
+import {
+  buildTuenMunInterchangeCatalog,
+  fetchInterchangeDirectionEtas,
+  type InterchangeDirection,
+} from './services/tuenMunInterchange';
 import { BoardView } from './components/BoardView';
 import { RouteEditor } from './components/RouteEditor';
+import { TuenMunInterchangeView } from './components/TuenMunInterchangeView';
+
+export type AppVariant = 'v1' | 'v2';
+
+interface AppProps {
+  variant?: AppVariant;
+}
 
 const ETA_POLL_MS = 30_000;
 const WEATHER_POLL_MS = 10 * 60_000;
@@ -34,10 +46,10 @@ function getAutoThemeForDate(d: Date): ThemeMode {
   return hour >= DAY_START_HOUR && hour < NIGHT_START_HOUR ? 'eink' : 'dark';
 }
 
-export const App: React.FC = () => {
+export const App: React.FC<AppProps> = ({ variant = 'v1' }) => {
   const [now, setNow] = useState(() => new Date());
   const theme: ThemeMode = getAutoThemeForDate(now);
-  const [isEditing, setIsEditing] = useState(false);
+  const [activePage, setActivePage] = useState<'board' | 'editor' | 'interchange'>('board');
 
   const [routes, setRoutes] = useState<SavedBusItem[]>(() => loadSavedRoutes());
   const [db, setDb] = useState<EtaDb | null>(null);
@@ -47,6 +59,15 @@ export const App: React.FC = () => {
   const [etas, setEtas] = useState<Record<string, EtaMinutesResult>>({});
   const [etaRefreshing, setEtaRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+
+  // V2: Tuen Mun Road Bus-Bus Interchange page state
+  const [interchangeDirection, setInterchangeDirection] =
+    useState<InterchangeDirection>('outbound');
+  const [interchangeEtas, setInterchangeEtas] = useState<
+    Record<string, EtaMinutesResult>
+  >({});
+  const [interchangeRefreshing, setInterchangeRefreshing] = useState(false);
+  const [interchangeLastUpdated, setInterchangeLastUpdated] = useState<Date | null>(null);
 
   const [coords, setCoords] = useState<GeoCoords | null>(() => loadSavedCoords());
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -65,6 +86,12 @@ export const App: React.FC = () => {
   });
 
   const isFetchingEtasRef = useRef(false);
+  const isFetchingInterchangeRef = useRef(false);
+
+  const interchangeCatalog = useMemo(() => {
+    if (variant !== 'v2' || !db) return null;
+    return buildTuenMunInterchangeCatalog(db);
+  }, [variant, db]);
 
   // Sync automatic day/night theme class on document root
   useEffect(() => {
@@ -76,7 +103,7 @@ export const App: React.FC = () => {
     }
   }, [theme]);
 
-  // Clock tick every 10 seconds (aligned for crisp HH:MM display without wasteful E-Ink repaints)
+  // Clock tick every 10 seconds
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 10_000);
     return () => window.clearInterval(id);
@@ -104,7 +131,9 @@ export const App: React.FC = () => {
     const requestWakeLock = async () => {
       try {
         const nav = navigator as Navigator & {
-          wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+          wakeLock?: {
+            request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+          };
         };
         if (nav.wakeLock && document.visibilityState === 'visible') {
           wakeLock = await nav.wakeLock.request('screen');
@@ -159,7 +188,7 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, [refreshWeather]);
 
-  // Fetch ETAs for all saved routes
+  // Fetch ETAs for user's saved routes
   const refreshEtas = useCallback(async () => {
     if (!db || routes.length === 0 || isFetchingEtasRef.current) return;
     isFetchingEtasRef.current = true;
@@ -183,9 +212,9 @@ export const App: React.FC = () => {
     }
   }, [db, routes]);
 
-  // Poll ETAs every 30s while on main board
+  // Poll saved route ETAs every 30s while on main board
   useEffect(() => {
-    if (!db || routes.length === 0) return;
+    if (activePage !== 'board' || !db || routes.length === 0) return;
     refreshEtas();
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
@@ -193,7 +222,49 @@ export const App: React.FC = () => {
       }
     }, ETA_POLL_MS);
     return () => window.clearInterval(id);
-  }, [db, routes, refreshEtas]);
+  }, [activePage, db, routes, refreshEtas]);
+
+  // Fetch ETAs for Tuen Mun Road Interchange (V2 only)
+  const refreshInterchangeEtas = useCallback(async () => {
+    if (
+      variant !== 'v2' ||
+      !db ||
+      !interchangeCatalog ||
+      isFetchingInterchangeRef.current
+    ) {
+      return;
+    }
+    const targetRows =
+      interchangeDirection === 'outbound'
+        ? interchangeCatalog.outbound
+        : interchangeCatalog.inbound;
+    if (targetRows.length === 0) return;
+
+    isFetchingInterchangeRef.current = true;
+    setInterchangeRefreshing(true);
+    try {
+      const nextMap = await fetchInterchangeDirectionEtas(db, targetRows);
+      setInterchangeEtas((prev) => ({ ...prev, ...nextMap }));
+      setInterchangeLastUpdated(new Date());
+    } finally {
+      isFetchingInterchangeRef.current = false;
+      setInterchangeRefreshing(false);
+    }
+  }, [variant, db, interchangeCatalog, interchangeDirection]);
+
+  // Poll interchange ETAs every 30s while viewing interchange page
+  useEffect(() => {
+    if (variant !== 'v2' || activePage !== 'interchange' || !db || !interchangeCatalog) {
+      return;
+    }
+    refreshInterchangeEtas();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshInterchangeEtas();
+      }
+    }, ETA_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [variant, activePage, db, interchangeCatalog, refreshInterchangeEtas]);
 
   // Persist route changes
   const handleAddRoute = useCallback((item: SavedBusItem) => {
@@ -251,7 +322,7 @@ export const App: React.FC = () => {
     savePreferredWeatherPlace(place);
   }, []);
 
-  const handleRefreshNow = useCallback(() => {
+  const handleRefreshBoardNow = useCallback(() => {
     if (!db) {
       initDb(true);
     } else {
@@ -260,7 +331,16 @@ export const App: React.FC = () => {
     refreshWeather();
   }, [db, initDb, refreshEtas, refreshWeather]);
 
-  if (isEditing) {
+  const handleRefreshInterchangeNow = useCallback(() => {
+    if (!db) {
+      initDb(true);
+    } else {
+      refreshInterchangeEtas();
+    }
+    refreshWeather();
+  }, [db, initDb, refreshInterchangeEtas, refreshWeather]);
+
+  if (activePage === 'editor') {
     return (
       <RouteEditor
         db={db}
@@ -277,7 +357,29 @@ export const App: React.FC = () => {
         onLocateGps={handleLocateGps}
         onClearGps={handleClearGps}
         onChangeWeatherPlace={handleChangeWeatherPlace}
-        onClose={() => setIsEditing(false)}
+        onClose={() => setActivePage('board')}
+      />
+    );
+  }
+
+  if (variant === 'v2' && activePage === 'interchange') {
+    return (
+      <TuenMunInterchangeView
+        now={now}
+        weather={weather}
+        weatherError={weatherError}
+        direction={interchangeDirection}
+        onChangeDirection={setInterchangeDirection}
+        outboundRows={interchangeCatalog?.outbound ?? []}
+        inboundRows={interchangeCatalog?.inbound ?? []}
+        etas={interchangeEtas}
+        dbLoading={dbLoading}
+        dbError={dbError}
+        etaRefreshing={interchangeRefreshing}
+        lastUpdated={interchangeLastUpdated}
+        battery={battery}
+        onBackToMyRoutes={() => setActivePage('board')}
+        onRefreshNow={handleRefreshInterchangeNow}
       />
     );
   }
@@ -294,8 +396,11 @@ export const App: React.FC = () => {
       etaRefreshing={etaRefreshing}
       lastUpdated={lastUpdated}
       battery={battery}
-      onOpenEditor={() => setIsEditing(true)}
-      onRefreshNow={handleRefreshNow}
+      onOpenEditor={() => setActivePage('editor')}
+      onRefreshNow={handleRefreshBoardNow}
+      onOpenInterchange={
+        variant === 'v2' ? () => setActivePage('interchange') : undefined
+      }
     />
   );
 };
