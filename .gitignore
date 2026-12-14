@@ -4,3 +4,5 @@ dist
 *.local
 *.tsbuildinfo
 *.zip
+hk-bus-eta-frame-dist/
+hk-bus-eta-frame-source/
