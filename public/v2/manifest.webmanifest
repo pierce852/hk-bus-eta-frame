@@ -1,5 +1,5 @@
 {
-  "name": "巴士到站預報（屯門轉車站版）",
+  "name": "巴士到站預報（全港轉車站版）",
   "short_name": "巴士預報 V2",
   "start_url": "./",
   "display": "fullscreen",

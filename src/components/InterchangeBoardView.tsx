@@ -1,25 +1,28 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { EtaMinutesResult, WeatherData } from '../types';
 import type { BatteryInfo } from '../services/battery';
 import type {
+  InterchangeDefinition,
   InterchangeDirection,
   InterchangeRouteRow,
-} from '../services/tuenMunInterchange';
+} from '../services/interchanges';
 
-interface TuenMunInterchangeViewProps {
+interface InterchangeBoardViewProps {
   now: Date;
   weather: WeatherData | null;
   weatherError: boolean;
+  interchange: InterchangeDefinition;
   direction: InterchangeDirection;
   onChangeDirection: (dir: InterchangeDirection) => void;
-  outboundRows: InterchangeRouteRow[];
-  inboundRows: InterchangeRouteRow[];
+  dirARows: InterchangeRouteRow[];
+  dirBRows: InterchangeRouteRow[];
   etas: Record<string, EtaMinutesResult>;
   dbLoading: boolean;
   dbError: string | null;
   etaRefreshing: boolean;
   lastUpdated: Date | null;
   battery: BatteryInfo;
+  onOpenInterchangePicker: () => void;
   onBackToMyRoutes: () => void;
   onRefreshNow: () => void;
 }
@@ -70,20 +73,22 @@ const SearchIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' })
   </svg>
 );
 
-export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
+export const InterchangeBoardView: React.FC<InterchangeBoardViewProps> = ({
   now,
   weather,
   weatherError,
+  interchange,
   direction,
   onChangeDirection,
-  outboundRows,
-  inboundRows,
+  dirARows,
+  dirBRows,
   etas,
   dbLoading,
   dbError,
   etaRefreshing,
   lastUpdated,
   battery,
+  onOpenInterchangePicker,
   onBackToMyRoutes,
   onRefreshNow,
 }) => {
@@ -95,9 +100,18 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [focusedRouteCode, setFocusedRouteCode] = useState<string | null>(null);
 
-  const rawRows = direction === 'outbound' ? outboundRows : inboundRows;
+  // Reset search/focus whenever user selects a different interchange
+  useEffect(() => {
+    setIsSearching(false);
+    setSearchQuery('');
+    setFocusedRouteCode(null);
+  }, [interchange.id]);
 
-  // Smart predictive next characters scoped strictly to current direction's routes
+  const rawRows = direction === 'dirA' ? dirARows : dirBRows;
+  const activeDirLabel =
+    direction === 'dirA' ? interchange.dirLabels[0] : interchange.dirLabels[1];
+
+  // Smart predictive next characters scoped strictly to current interchange & direction
   const nextChars = useMemo(() => {
     const q = searchQuery.trim().toUpperCase();
     const digits = new Set<string>();
@@ -120,7 +134,6 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
     };
   }, [rawRows, searchQuery]);
 
-  // Search overlay filtered matches
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toUpperCase();
     if (!q) return rawRows;
@@ -131,7 +144,6 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
     return [...exact, ...prefix];
   }, [rawRows, searchQuery]);
 
-  // If user switches direction while focusing a route, keep focus if route exists in new direction; otherwise clear
   const activeFocusedRow = useMemo(() => {
     if (!focusedRouteCode) return null;
     const code = focusedRouteCode.toUpperCase();
@@ -209,7 +221,7 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
     onChangeDirection(dir);
     setSearchQuery('');
     if (focusedRouteCode) {
-      const targetList = dir === 'outbound' ? outboundRows : inboundRows;
+      const targetList = dir === 'dirA' ? dirARows : dirBRows;
       const exists = targetList.some(
         (r) => r.route.toUpperCase() === focusedRouteCode.toUpperCase()
       );
@@ -254,29 +266,34 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
         </div>
       </header>
 
-      {/* INTERCHANGE DIRECTION & SEARCH/SORT BAR */}
+      {/* INTERCHANGE NAME, DIRECTION & SEARCH/SORT BAR */}
       <div className="flex flex-wrap items-center justify-between gap-2 py-2 border-b board-divider shrink-0">
-        <div className="flex items-center gap-2">
-          <span className="cjk-font font-bold text-sm sm:text-lg mr-1 hidden sm:inline">
-            屯門轉車站
-          </span>
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
-            onClick={() => handleSwitchDirection('outbound')}
-            className={`${
-              direction === 'outbound' ? 'board-btn-solid' : 'board-btn'
-            } px-2.5 sm:px-3.5 py-1 text-xs sm:text-base font-medium cjk-font cursor-pointer`}
+            onClick={onOpenInterchangePicker}
+            className="cjk-font font-bold text-sm sm:text-lg mr-1 hover:underline cursor-pointer"
+            title="點擊切換其他轉車站"
           >
-            往其他地區 ({outboundRows.length})
+            {interchange.name} ▾
           </button>
           <button
             type="button"
-            onClick={() => handleSwitchDirection('inbound')}
+            onClick={() => handleSwitchDirection('dirA')}
             className={`${
-              direction === 'inbound' ? 'board-btn-solid' : 'board-btn'
-            } px-2.5 sm:px-3.5 py-1 text-xs sm:text-base font-medium cjk-font cursor-pointer`}
+              direction === 'dirA' ? 'board-btn-solid' : 'board-btn'
+            } px-2.5 sm:px-3 py-1 text-xs sm:text-sm font-medium cjk-font cursor-pointer`}
           >
-            往屯門 ({inboundRows.length})
+            {interchange.dirLabels[0]} ({dirARows.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchDirection('dirB')}
+            className={`${
+              direction === 'dirB' ? 'board-btn-solid' : 'board-btn'
+            } px-2.5 sm:px-3 py-1 text-xs sm:text-sm font-medium cjk-font cursor-pointer`}
+          >
+            {interchange.dirLabels[1]} ({dirBRows.length})
           </button>
         </div>
 
@@ -290,7 +307,7 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
               }}
               className="board-btn-solid px-3 py-1 text-xs sm:text-sm font-medium cjk-font cursor-pointer"
             >
-              ◀ 返回屯門轉車站
+              ◀ 返回{interchange.shortName}
             </button>
           ) : activeFocusedRow ? (
             <>
@@ -318,7 +335,7 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
                 onClick={handleOpenSearch}
                 className="board-btn px-2.5 sm:px-3 py-1 text-xs sm:text-sm font-medium cjk-font cursor-pointer flex items-center gap-1.5"
                 aria-label="搜尋巴士線"
-                title="放大鏡搜尋屯門轉車站路線"
+                title={`搜尋${interchange.name}巴士路線`}
               >
                 <SearchIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 <span>搵線</span>
@@ -352,7 +369,7 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
             <div className="md:col-span-7 flex flex-col min-h-0 border-b md:border-b-0 md:border-r board-divider pb-2 md:pb-0 md:pr-3">
               <div className="flex items-center justify-between pb-2 border-b board-divider shrink-0">
                 <span className="board-muted text-xs sm:text-sm cjk-font">
-                  搵路線（{direction === 'outbound' ? '往其他地區' : '往屯門'}）：
+                  搵路線（{interchange.shortName} · {activeDirLabel}）：
                 </span>
                 <span className="text-lg sm:text-2xl font-bold tracking-widest">
                   {searchQuery || '—'}
@@ -387,7 +404,7 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
               </div>
             </div>
 
-            {/* RIGHT: Smart predictive keypad for Tuen Mun Interchange routes */}
+            {/* RIGHT: Smart predictive keypad scoped to current interchange */}
             <div className="md:col-span-5 grid grid-cols-12 gap-2 min-h-0">
               <div className="col-span-7 grid grid-cols-3 gap-1.5 sm:gap-2">
                 {NUMPAD_KEYS.map((k) => {
@@ -452,7 +469,7 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
             <div className="col-span-3 text-right">ETA</div>
           </div>
 
-          {/* ROUTE LIST (ALL OR FOCUSED SINGLE ROUTE) */}
+          {/* ROUTE LIST */}
           <main className="flex-1 overflow-y-auto py-1">
             {dbError ? (
               <div className="h-full flex flex-col items-center justify-center gap-3 text-center py-8">
@@ -468,7 +485,7 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
               </div>
             ) : dbLoading && rawRows.length === 0 ? (
               <div className="h-full flex items-center justify-center cjk-font text-base sm:text-xl board-muted">
-                正在載入屯門轉車站路線...
+                正在載入{interchange.name}路線...
               </div>
             ) : displayedRows.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center gap-3 text-center py-8 cjk-font board-muted">
@@ -487,26 +504,39 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-transparent">
-                {displayedRows.map((row) => (
-                  <div
-                    key={row.id}
-                    className={`grid grid-cols-12 items-center leading-snug ${
-                      activeFocusedRow
-                        ? 'py-6 sm:py-8 text-2xl sm:text-4xl md:text-5xl'
-                        : 'py-2 sm:py-2.5 text-base sm:text-2xl md:text-3xl'
-                    }`}
-                  >
-                    <div className="col-span-3 sm:col-span-2 font-bold tracking-wide truncate pr-2">
-                      {row.route}
+                {displayedRows.map((row) =>
+                  activeFocusedRow ? (
+                    <div
+                      key={row.id}
+                      className="flex items-center justify-between gap-4 py-6 sm:py-8 text-xl sm:text-3xl md:text-4xl leading-snug"
+                    >
+                      <div className="font-bold tracking-wide shrink-0">
+                        {row.route}
+                      </div>
+                      <div className="cjk-font truncate flex-1 min-w-0">
+                        {row.destTc}
+                      </div>
+                      <div className="text-right tabular-nums whitespace-nowrap shrink-0">
+                        {renderEtaNode(row.id)}
+                      </div>
                     </div>
-                    <div className="col-span-6 sm:col-span-7 cjk-font truncate pr-3">
-                      {row.destTc}
+                  ) : (
+                    <div
+                      key={row.id}
+                      className="grid grid-cols-12 items-center py-2 sm:py-2.5 text-base sm:text-2xl md:text-3xl leading-snug"
+                    >
+                      <div className="col-span-3 sm:col-span-2 font-bold tracking-wide truncate pr-2">
+                        {row.route}
+                      </div>
+                      <div className="col-span-6 sm:col-span-7 cjk-font truncate pr-3">
+                        {row.destTc}
+                      </div>
+                      <div className="col-span-3 text-right tabular-nums whitespace-nowrap">
+                        {renderEtaNode(row.id)}
+                      </div>
                     </div>
-                    <div className="col-span-3 text-right tabular-nums whitespace-nowrap">
-                      {renderEtaNode(row.id)}
-                    </div>
-                  </div>
-                ))}
+                  )
+                )}
               </div>
             )}
           </main>
@@ -521,7 +551,7 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
             type="button"
             onClick={onRefreshNow}
             className="hover:underline cursor-pointer tabular-nums"
-            title="點擊立即更新屯門轉車站到站時間"
+            title={`點擊立即更新${interchange.name}到站時間`}
           >
             {etaRefreshing ? '更新中...' : `更新 ${formatTimeHHMM(lastUpdated)}`}
           </button>
@@ -534,9 +564,16 @@ export const TuenMunInterchangeView: React.FC<TuenMunInterchangeViewProps> = ({
               onClick={handleClearFocus}
               className="board-btn px-3 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-base font-medium cjk-font cursor-pointer"
             >
-              屯門轉車站主頁
+              全部路線
             </button>
           )}
+          <button
+            type="button"
+            onClick={onOpenInterchangePicker}
+            className="board-btn px-3 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-base font-medium cjk-font cursor-pointer"
+          >
+            切換轉車站
+          </button>
           <button
             type="button"
             onClick={onBackToMyRoutes}

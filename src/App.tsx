@@ -8,8 +8,10 @@ import type {
   WeatherData,
 } from './types';
 import {
+  loadLastInterchangeId,
   loadPreferredWeatherPlace,
   loadSavedRoutes,
+  saveLastInterchangeId,
   savePreferredWeatherPlace,
   saveRoutes,
 } from './services/storage';
@@ -22,19 +24,25 @@ import { fetchHkoWeather } from './services/weather';
 import { subscribeBattery, type BatteryInfo } from './services/battery';
 import { fetchRouteEtaSummary, loadBusDatabase } from './services/busDb';
 import {
-  buildTuenMunInterchangeCatalog,
+  HK_INTERCHANGES,
+  buildInterchangeRoutes,
   fetchInterchangeDirectionEtas,
+  getInterchangeById,
+  type InterchangeDefinition,
   type InterchangeDirection,
-} from './services/tuenMunInterchange';
+} from './services/interchanges';
 import { BoardView } from './components/BoardView';
 import { RouteEditor } from './components/RouteEditor';
-import { TuenMunInterchangeView } from './components/TuenMunInterchangeView';
+import { InterchangePickerView } from './components/InterchangePickerView';
+import { InterchangeBoardView } from './components/InterchangeBoardView';
 
 export type AppVariant = 'v1' | 'v2';
 
 interface AppProps {
   variant?: AppVariant;
 }
+
+type ActivePage = 'board' | 'editor' | 'interchange-picker' | 'interchange-board';
 
 const ETA_POLL_MS = 30_000;
 const WEATHER_POLL_MS = 10 * 60_000;
@@ -49,7 +57,7 @@ function getAutoThemeForDate(d: Date): ThemeMode {
 export const App: React.FC<AppProps> = ({ variant = 'v1' }) => {
   const [now, setNow] = useState(() => new Date());
   const theme: ThemeMode = getAutoThemeForDate(now);
-  const [activePage, setActivePage] = useState<'board' | 'editor' | 'interchange'>('board');
+  const [activePage, setActivePage] = useState<ActivePage>('board');
 
   const [routes, setRoutes] = useState<SavedBusItem[]>(() => loadSavedRoutes());
   const [db, setDb] = useState<EtaDb | null>(null);
@@ -60,9 +68,12 @@ export const App: React.FC<AppProps> = ({ variant = 'v1' }) => {
   const [etaRefreshing, setEtaRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
-  // V2: Tuen Mun Road Bus-Bus Interchange page state
+  // V2: All-HK Bus-Bus Interchanges state
+  const [selectedInterchangeId, setSelectedInterchangeId] = useState<string>(
+    () => loadLastInterchangeId() ?? HK_INTERCHANGES[0].id
+  );
   const [interchangeDirection, setInterchangeDirection] =
-    useState<InterchangeDirection>('outbound');
+    useState<InterchangeDirection>('dirA');
   const [interchangeEtas, setInterchangeEtas] = useState<
     Record<string, EtaMinutesResult>
   >({});
@@ -86,12 +97,17 @@ export const App: React.FC<AppProps> = ({ variant = 'v1' }) => {
   });
 
   const isFetchingEtasRef = useRef(false);
-  const isFetchingInterchangeRef = useRef(false);
+  const interchangeFetchSeqRef = useRef(0);
 
-  const interchangeCatalog = useMemo(() => {
+  const selectedInterchange: InterchangeDefinition = useMemo(
+    () => getInterchangeById(selectedInterchangeId) ?? HK_INTERCHANGES[0],
+    [selectedInterchangeId]
+  );
+
+  const interchangeRoutes = useMemo(() => {
     if (variant !== 'v2' || !db) return null;
-    return buildTuenMunInterchangeCatalog(db);
-  }, [variant, db]);
+    return buildInterchangeRoutes(db, selectedInterchange);
+  }, [variant, db, selectedInterchange]);
 
   // Sync automatic day/night theme class on document root
   useEffect(() => {
@@ -224,37 +240,37 @@ export const App: React.FC<AppProps> = ({ variant = 'v1' }) => {
     return () => window.clearInterval(id);
   }, [activePage, db, routes, refreshEtas]);
 
-  // Fetch ETAs for Tuen Mun Road Interchange (V2 only)
+  // Fetch ETAs for active interchange & direction (V2 only, cancels stale requests)
   const refreshInterchangeEtas = useCallback(async () => {
-    if (
-      variant !== 'v2' ||
-      !db ||
-      !interchangeCatalog ||
-      isFetchingInterchangeRef.current
-    ) {
-      return;
-    }
+    if (variant !== 'v2' || !db || !interchangeRoutes) return;
     const targetRows =
-      interchangeDirection === 'outbound'
-        ? interchangeCatalog.outbound
-        : interchangeCatalog.inbound;
+      interchangeDirection === 'dirA'
+        ? interchangeRoutes.dirA
+        : interchangeRoutes.dirB;
     if (targetRows.length === 0) return;
 
-    isFetchingInterchangeRef.current = true;
+    const token = ++interchangeFetchSeqRef.current;
     setInterchangeRefreshing(true);
     try {
       const nextMap = await fetchInterchangeDirectionEtas(db, targetRows);
+      if (interchangeFetchSeqRef.current !== token) return;
       setInterchangeEtas((prev) => ({ ...prev, ...nextMap }));
       setInterchangeLastUpdated(new Date());
     } finally {
-      isFetchingInterchangeRef.current = false;
-      setInterchangeRefreshing(false);
+      if (interchangeFetchSeqRef.current === token) {
+        setInterchangeRefreshing(false);
+      }
     }
-  }, [variant, db, interchangeCatalog, interchangeDirection]);
+  }, [variant, db, interchangeRoutes, interchangeDirection]);
 
-  // Poll interchange ETAs every 30s while viewing interchange page
+  // Poll interchange ETAs every 30s while viewing an interchange board
   useEffect(() => {
-    if (variant !== 'v2' || activePage !== 'interchange' || !db || !interchangeCatalog) {
+    if (
+      variant !== 'v2' ||
+      activePage !== 'interchange-board' ||
+      !db ||
+      !interchangeRoutes
+    ) {
       return;
     }
     refreshInterchangeEtas();
@@ -264,7 +280,7 @@ export const App: React.FC<AppProps> = ({ variant = 'v1' }) => {
       }
     }, ETA_POLL_MS);
     return () => window.clearInterval(id);
-  }, [variant, activePage, db, interchangeCatalog, refreshInterchangeEtas]);
+  }, [variant, activePage, db, interchangeRoutes, refreshInterchangeEtas]);
 
   // Persist route changes
   const handleAddRoute = useCallback((item: SavedBusItem) => {
@@ -322,6 +338,14 @@ export const App: React.FC<AppProps> = ({ variant = 'v1' }) => {
     savePreferredWeatherPlace(place);
   }, []);
 
+  const handleSelectInterchange = useCallback((def: InterchangeDefinition) => {
+    setSelectedInterchangeId(def.id);
+    saveLastInterchangeId(def.id);
+    setInterchangeDirection('dirA');
+    setInterchangeLastUpdated(null);
+    setActivePage('interchange-board');
+  }, []);
+
   const handleRefreshBoardNow = useCallback(() => {
     if (!db) {
       initDb(true);
@@ -362,22 +386,39 @@ export const App: React.FC<AppProps> = ({ variant = 'v1' }) => {
     );
   }
 
-  if (variant === 'v2' && activePage === 'interchange') {
+  if (variant === 'v2' && activePage === 'interchange-picker') {
     return (
-      <TuenMunInterchangeView
+      <InterchangePickerView
         now={now}
         weather={weather}
         weatherError={weatherError}
+        battery={battery}
+        coords={coords}
+        lastInterchangeId={selectedInterchangeId}
+        onSelectInterchange={handleSelectInterchange}
+        onBackToMyRoutes={() => setActivePage('board')}
+      />
+    );
+  }
+
+  if (variant === 'v2' && activePage === 'interchange-board') {
+    return (
+      <InterchangeBoardView
+        now={now}
+        weather={weather}
+        weatherError={weatherError}
+        interchange={selectedInterchange}
         direction={interchangeDirection}
         onChangeDirection={setInterchangeDirection}
-        outboundRows={interchangeCatalog?.outbound ?? []}
-        inboundRows={interchangeCatalog?.inbound ?? []}
+        dirARows={interchangeRoutes?.dirA ?? []}
+        dirBRows={interchangeRoutes?.dirB ?? []}
         etas={interchangeEtas}
         dbLoading={dbLoading}
         dbError={dbError}
         etaRefreshing={interchangeRefreshing}
         lastUpdated={interchangeLastUpdated}
         battery={battery}
+        onOpenInterchangePicker={() => setActivePage('interchange-picker')}
         onBackToMyRoutes={() => setActivePage('board')}
         onRefreshNow={handleRefreshInterchangeNow}
       />
@@ -399,7 +440,7 @@ export const App: React.FC<AppProps> = ({ variant = 'v1' }) => {
       onOpenEditor={() => setActivePage('editor')}
       onRefreshNow={handleRefreshBoardNow}
       onOpenInterchange={
-        variant === 'v2' ? () => setActivePage('interchange') : undefined
+        variant === 'v2' ? () => setActivePage('interchange-picker') : undefined
       }
     />
   );

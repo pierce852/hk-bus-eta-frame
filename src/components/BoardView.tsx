@@ -182,7 +182,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
               onClick={onOpenInterchange}
               className="board-btn px-3 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-base font-medium cjk-font cursor-pointer"
             >
-              屯門轉車站
+              轉車站
             </button>
           )}
           <button
